@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="utf-8">
+    <title>23F-3058_A2_Q4_Report</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            max-width: 800px;
+            margin: 40px auto;
+            padding: 20px;
+            line-height: 1.6;
+            color: #333;
+        }
+
+        h1,
+        h2,
+        h3 {
+            color: #111;
+        }
+
+        table {
+            border-collapse: collapse;
+            width: 100%;
+            margin-bottom: 1rem;
+        }
+
+        th,
+        td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+
+        th {
+            background-color: #f4f4f4;
+        }
+
+        code {
+            background-color: #f7f7f7;
+            padding: 2px 4px;
+            border-radius: 4px;
+            font-family: monospace;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>Technical Report: Mesh Circular Shift Visualizer</h1>
+    <p><strong>Name:</strong> Tayyab<br><strong>Roll Number:</strong> 23F-3058<br><strong>Section:</strong> BSE-B </p>
+    <h2>1. Introduction</h2>
+    <p>In parallel computing, optimizing data movement across nodes is critical for performance. Circular q-shift is a
+        fundamental communication operation where each node <code>i</code> in a process group of <code>p</code> nodes
+        transfers its data to node <code>(i + q) mod p</code>. In a simple ring topology, this requires
+        <code>O(p)</code> or <code>min{q, p - q}</code> steps. However, by logically arranging the nodes as a
+        <code>√p × √p</code> 2D Mesh topology, we can execute the shift significantly faster.
+    </p>
+    <p>This report documents the design and development of an interactive web application that visually simulates this
+        operation on a grid. The visualization aids in understanding the mathematical properties of mesh routing by
+        explicitly demonstrating the two-stage execution map: a row shift followed by a column shift. </p>
+    <h2>2. Algorithm Description</h2>
+    <p>The circular shift on a <code>√p × √p</code> mesh takes advantage of orthogonal routing, executing in two
+        distinct stages:</p>
+    <ol>
+        <li><strong>Stage 1 — Row Shift:</strong> Data at node <code>(row, col)</code> shifts circularly within its row
+            by a distance of <code>(q mod √p)</code>.
+            <em>Formula: <code>(col + (q mod √p)) mod √p</code></em>
+        </li>
+        <li><strong>Stage 2 — Column Shift:</strong> The data shifts circularly within its column by a distance of
+            <code>⌊q / √p⌋</code> (or an adjusted amount if there was a wrap-around row shift in Stage 1).
+            <em>Formula: <code>(row + ⌊q / √p⌋ + wrap_carry) mod √p</code></em>
+        </li>
+    </ol>
+    <p><strong>Worked Example:</strong> <code>p=16</code>, <code>q=5</code></p>
+    <ul>
+        <li><code>√p = 4</code></li>
+        <li><strong>Stage 1:</strong> Row shift amount = <code>5 mod 4 = 1</code>. Each node shifts its data 1 position
+            right in its row. Data at <code>(0,3)</code> [Node 3] moves to <code>(0,0)</code> and generates a
+            wrap_carry.</li>
+        <li><strong>Stage 2:</strong> Column shift amount = <code>⌊5 / 4⌋ = 1</code>. Nodes shift down 1 position. If
+            there was a wrap_carry, it shifts down <code>1 + 1 = 2</code> positions. Data initially at Node 3 goes to
+            Node 8 <code>(0,3) -&gt; Stage 1 -&gt; (0,0) with carry -&gt; Stage 2 -&gt; (1+1, 0) = (2,0)</code> which is
+            Node 8. Validating: <code>(3 + 5) mod 16 = 8</code>.</li>
+    </ul>
+    <h2>3. Application Architecture</h2>
+    <p>The visualizer is built using React.js and Vite. The application state is managed centrally and passed down to
+        visualization components:</p>
+    <ul>
+        <li><strong>App.jsx</strong>: Root component managing state (mesh grid state, animation progress, configurations
+            for <code>p</code> and <code>q</code>).</li>
+        <li><strong>ControlPanel</strong>: Accepts user input for <code>p</code> (perfect squares 4–64) and
+            <code>q</code>. Validates the input and triggers the start of the simulation sequence.
+        </li>
+        <li><strong>shiftLogic</strong>: Pure functional module that computes the two-stage algorithms and coordinates.
+            Generates deterministic state snapshots for Before, Stage 1, and Stage 2.</li>
+        <li><strong>MeshGrid</strong>: Visual engine that renders nodes. It leverages CSS transitions applied over
+            calculated <code>translate(X,Y)</code> coordinates to produce fluid movement of data blocks.</li>
+        <li><strong>ComplexityPanel</strong>: Observes <code>p</code> and <code>q</code> dynamically displaying
+            calculation comparisons.</li>
+    </ul>
+    <h2>4. Complexity Analysis</h2>
+    <p>The primary metric for communication cost is the number of hops (steps) taken by data to reach its destination.
+    </p>
+    <ul>
+        <li><strong>Ring Network Steps</strong>: Data must travel linearly. The shortest path is either forward
+            <code>q</code> or backward <code>p-q</code>. Thus, steps = <code>min{q, p - q}</code>.
+        </li>
+        <li><strong>Mesh Network Steps</strong>: Data routes orthogonally. Max row steps are <code>(q mod √p)</code> and
+            max column steps are <code>⌊q / √p⌋</code>. Thus, steps = <code>(q mod √p) + ⌊q / √p⌋</code>.</li>
+    </ul>
+    <h3>Comparison Table</h3>
+    <table>
+        <thead>
+            <tr>
+                <th>p (Nodes)</th>
+                <th>q (Shift)</th>
+                <th>Ring Steps</th>
+                <th>Mesh Row Steps</th>
+                <th>Mesh Col Steps</th>
+                <th>Total Mesh Steps</th>
+                <th>Winner</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>16</td>
+                <td>3</td>
+                <td>3</td>
+                <td>3</td>
+                <td>0</td>
+                <td>3</td>
+                <td>Tie</td>
+            </tr>
+            <tr>
+                <td>16</td>
+                <td>5</td>
+                <td>5</td>
+                <td>1</td>
+                <td>1</td>
+                <td>2</td>
+                <td>Mesh</td>
+            </tr>
+            <tr>
+                <td>16</td>
+                <td>7</td>
+                <td>7</td>
+                <td>3</td>
+                <td>1</td>
+                <td>4</td>
+                <td>Mesh</td>
+            </tr>
+            <tr>
+                <td>64</td>
+                <td>5</td>
+                <td>5</td>
+                <td>5</td>
+                <td>0</td>
+                <td>5</td>
+                <td>Tie</td>
+            </tr>
+            <tr>
+                <td>64</td>
+                <td>7</td>
+                <td>7</td>
+                <td>7</td>
+                <td>0</td>
+                <td>7</td>
+                <td>Tie</td>
+            </tr>
+            <tr>
+                <td>64</td>
+                <td>21</td>
+                <td>21</td>
+                <td>5</td>
+                <td>2</td>
+                <td>7</td>
+                <td>Mesh</td>
+            </tr>
+        </tbody>
+    </table>
+    <p>The mesh topology demonstrates clear asymptotic advantages as network size and shift distances increase. </p>
+    <h2>5. Deployment Guide</h2>
+    <p><strong>Prerequisites:</strong> Git and Node.js installed.</p>
+    <ol>
+        <li><strong>Local Setup:</strong>
+            <ul>
+                <li>Clone the git repository: <code>git clone &lt;YOUR_GITHUB_REPO_URL&gt;</code></li>
+                <li>Navigate into the directory: <code>cd mesh-shift-visualizer</code></li>
+                <li>Install dependencies: <code>npm install</code></li>
+                <li>Run development server: <code>npm run dev</code></li>
+            </ul>
+        </li>
+        <li><strong>GitHub Setup:</strong>
+            <ul>
+                <li>Create a new public repository on GitHub.</li>
+                <li>Run <code>git remote add origin &lt;YOUR_GITHUB_REPO_URL&gt;</code> and
+                    <code>git push -u origin master</code>.
+                </li>
+            </ul>
+        </li>
+        <li><strong>Vercel Deployment:</strong>
+            <ul>
+                <li>Go to <a href="https://vercel.com/">Vercel</a> and link your GitHub account.</li>
+                <li>Import the repository and set the framework preset to &quot;Vite&quot;.</li>
+                <li>Click &quot;Deploy&quot;. The application will be automatically built and securely hosted.</li>
+            </ul>
+        </li>
+    </ol>
+    <h2>6. Screenshots</h2>
+    <p><em>Replace these tags with actual screenshots containing your browser window and live Vercel URL.</em></p>
+    <p><strong>Image 1: Initial State (Configuration p=16, q=5)</strong><br>
+        <img src="./initialState.png" alt="Initial State"
+            style="max-width:100%; border: 1px solid #ccc; border-radius: 8px; box-shadow: 0px 4px 6px rgba(0,0,0,0.1);" />
+    </p>
+    <p><strong>Image 2: Mid-Animation (After Row Shift Stage 1)</strong><br>
+        <img src="./Stage1.png" alt="Stage 1"
+            style="max-width:100%; border: 1px solid #ccc; border-radius: 8px; box-shadow: 0px 4px 6px rgba(0,0,0,0.1);" />
+    </p>
+    <p><strong>Image 3: Final State (After Column Shift Stage 2)</strong><br>
+        <em>(Live URL should be visible in address bar)</em><br>
+        <img src="./finalStage.png" alt="Final Stage"
+            style="max-width:100%; border: 1px solid #ccc; border-radius: 8px; box-shadow: 0px 4px 6px rgba(0,0,0,0.1);" />
+    </p>
+    <p><strong>Additional View: Visualizer UI</strong><br>
+        <img src="./visualizer.png" alt="Visualizer UI"
+            style="max-width:100%; border: 1px solid #ccc; border-radius: 8px; box-shadow: 0px 4px 6px rgba(0,0,0,0.1);" />
+    </p>
+</body>
+
+</html>
